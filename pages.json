@@ -3,13 +3,16 @@
 		{
 			"path": "pages/index/index",
 			"style": {
-				"navigationBarTitleText": "uni-app x"
+				"navigationBarTitleText": "小熊哄睡 · 播放测试",
+				"navigationBarTextStyle": "white",
+				"navigationBarBackgroundColor": "#11182D",
+				"backgroundColor": "#11182D"
 			}
 		}
 	],
 	"globalStyle": {
 		"navigationBarTextStyle": "black",
-		"navigationBarTitleText": "uni-app x",
+		"navigationBarTitleText": "小熊哄睡",
 		"navigationBarBackgroundColor": "#F8F8F8",
 		"backgroundColor": "#F8F8F8"
 	},

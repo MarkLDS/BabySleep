@@ -1,4 +1,5 @@
 <script setup lang="ts">
+	import { visibility } from './services/player.uts'
 	// #ifdef APP-ANDROID || APP-HARMONY
 	let firstBackTime = 0
 	// #endif
@@ -8,11 +9,11 @@
 	})
 
 	onAppShow(() => {
-		console.log('App Show')
+		visibility(true)
 	})
 
 	onAppHide(() => {
-		console.log('App Hide')
+		visibility(false)
 	})
 
 	// #ifdef APP-ANDROID || APP-HARMONY

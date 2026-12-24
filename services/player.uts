@@ -1,0 +1,162 @@
+import { reactive } from 'vue'
+
+export const sounds = [
+  { name: '白噪音', src: '/static/white.wav' },
+  { name: '窗外小雨', src: '/static/rain.wav' },
+  { name: '海浪轻拍', src: '/static/sea.wav' }
+]
+export const presets = [1, 5, 10, 15, 30, 45, 60, 90]
+const saved = uni.getStorageSync('sleep.track')
+const minutes = Number(uni.getStorageSync('sleep.minutes'))
+export const player = reactive({
+  index: Math.max(0, sounds.findIndex(s => s.src === saved)),
+  minutes: presets.includes(minutes) ? minutes : 30,
+  status: '待播放', remaining: 0, position: 0, loops: 0,
+  logs: [] as string[]
+})
+
+let deadline = 0
+let timer = 0
+let loadingSince = 0
+let audio: ReturnType<typeof createAudio> | null = null
+
+export function clock(seconds: number) {
+  return String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0')
+}
+
+function log(message: string) {
+  console.log('[BabySleep]', message)
+  const now = new Date()
+  const stamp = String(now.getHours()).padStart(2, '0') + ':' + clock(now.getMinutes() * 60 + now.getSeconds())
+  player.logs.unshift(stamp + '    ' + message)
+  if (player.logs.length > 12) player.logs.pop()
+}
+
+function finish(reason: string, halt = true) {
+  if (!deadline) return
+  deadline = 0
+  clearInterval(timer)
+  player.remaining = 0
+  player.position = 0
+  player.status = reason
+  log(reason)
+  if (halt) audio?.stop()
+}
+
+export function stop() {
+  finish('已停止')
+}
+
+// 定时器只刷新显示，前后台均按同一个截止时间判断是否到期。
+function active() {
+  if (!deadline) return false
+  const now = Date.now()
+  player.remaining = Math.max(0, Math.ceil((deadline - now) / 1000))
+  if (now >= deadline) finish('定时结束')
+  else if (player.status === '加载中' && now - loadingSince > 15000) finish('加载超时')
+  return deadline !== 0
+}
+
+export function visibility(visible: boolean) {
+  if (deadline) log(visible ? '回到前台' : '进入后台')
+  if (visible) active()
+}
+
+export function setMinutes(value: number) {
+  player.minutes = value
+  uni.setStorageSync('sleep.minutes', value)
+  if (active()) {
+    deadline = Date.now() + value * 60000
+    active()
+  }
+  log('定时 ' + value + ' 分钟')
+}
+
+function createAudio() {
+  // #ifdef APP
+  const ctx = uni.getBackgroundAudioManager()
+  // #endif
+  // #ifndef APP
+  const ctx = uni.createInnerAudioContext()
+  // #endif
+  ctx.onPlay(() => {
+    if (!active()) {
+      if (!ctx.paused) ctx.stop()
+      return
+    }
+    player.status = '播放中'
+    log('播放 ' + sounds[player.index].name)
+  })
+  ctx.onPause(() => {
+    if (!active() || !ctx.paused || player.status === '加载中') return
+    player.status = '已暂停'
+    log('暂停，定时继续')
+  })
+  ctx.onStop(() => {
+    if (ctx.paused && player.status !== '加载中') finish('已停止', false)
+  })
+  ctx.onTimeUpdate(() => {
+    if (active()) player.position = Math.floor(ctx.currentTime || 0)
+  })
+  ctx.onEnded(() => {
+    if (!active() || player.status !== '播放中') return
+    player.loops++
+    log('循环 ' + player.loops + ' 次')
+    load(false)
+  })
+  ctx.onError(err => {
+    if (!deadline) return
+    log('音频错误 ' + err.errCode + '：' + (err.errMsg || '音频不可用'))
+    finish('播放失败')
+  })
+  return ctx
+}
+
+function load(resume: boolean) {
+  loadingSince = Date.now()
+  player.status = '加载中'
+  try {
+    if (!audio) audio = createAudio()
+    if (resume) {
+      audio.play()
+      return
+    }
+    player.position = 0
+    const sound = sounds[player.index]
+    log('加载 ' + sound.src)
+    // #ifdef APP
+    audio.title = sound.name
+    // #endif
+    audio.src = sound.src
+    if (deadline) audio.play()
+  } catch (e) {
+    console.error(e)
+    finish('播放失败')
+  }
+}
+
+export function select(index: number) {
+  index = (index + sounds.length) % sounds.length
+  if (active()) {
+    if (index === player.index) {
+      if (player.status === '已暂停') load(true)
+      return
+    }
+  } else {
+    deadline = Date.now() + player.minutes * 60000
+    player.remaining = player.minutes * 60
+    timer = setInterval(() => { active() }, 1000)
+  }
+  player.index = index
+  player.loops = 0
+  uni.setStorageSync('sleep.track', sounds[index].src)
+  load(false)
+}
+
+export function toggle() {
+  if (!deadline) select(player.index)
+  else if (active()) {
+    if (player.status === '播放中') audio?.pause()
+    else if (player.status === '已暂停') load(true)
+  }
+}
